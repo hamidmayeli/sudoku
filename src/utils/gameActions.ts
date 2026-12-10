@@ -1,5 +1,5 @@
 import type { GameState, GameAction } from '../types/sudoku.types';
-import { isBoardComplete, validateCell, hasDuplicate } from './sudoku';
+import { isBoardComplete, recalculateIncorrectCells } from './sudoku';
 
 /** Deep-copy a board, cloning every cell's notes Set. */
 const copyBoard = (board: GameState['board']) =>
@@ -16,6 +16,13 @@ export const applyNumberInput = (
     return state;
   }
 
+  const current = state.board[row][col];
+
+  // Notes only make sense on empty cells
+  if (state.notesMode && current.value !== null) return state;
+  // Entering the digit that's already there changes nothing
+  if (!state.notesMode && current.value === num) return state;
+
   const newBoard = copyBoard(state.board);
 
   if (state.notesMode) {
@@ -28,10 +35,8 @@ export const applyNumberInput = (
     newBoard[row][col].value = num;
     newBoard[row][col].notes.clear();
 
-    const isDuplicate = hasDuplicate(newBoard, row, col);
-    const isIncorrectValue =
-      state.showIncorrect && !validateCell(newBoard, state.solution, row, col);
-    newBoard[row][col].isIncorrect = isDuplicate || isIncorrectValue;
+    // Re-check every cell: this move can create or resolve conflicts elsewhere
+    recalculateIncorrectCells(newBoard, state.solution, state.showIncorrect);
   }
 
   const complete = isBoardComplete(newBoard, state.solution);
@@ -58,9 +63,15 @@ export const applyClearCell = (
   }
 
   const newBoard = copyBoard(state.board);
+  // Nothing to clear
+  if (state.board[row][col].value === null && state.board[row][col].notes.size === 0) {
+    return state;
+  }
+
   newBoard[row][col].value = null;
   newBoard[row][col].isIncorrect = false;
   newBoard[row][col].notes.clear();
+  recalculateIncorrectCells(newBoard, state.solution, state.showIncorrect);
 
   const newHistoryIndex = state.historyIndex + 1;
 

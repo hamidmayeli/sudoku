@@ -101,24 +101,25 @@ export const createPuzzle = (
     hard: 55
   }[difficulty];
 
+  // Try every cell once, in random order. Random picks with an attempt cap
+  // (the old approach) repeat cells and often stop short of the target.
+  const order = Array.from({ length: 81 }, (_, i) => i);
+  shuffleArray(order);
+
   let removed = 0;
-  const attempts = cellsToRemove * 2;
+  for (const idx of order) {
+    if (removed >= cellsToRemove) break;
 
-  for (let i = 0; i < attempts && removed < cellsToRemove; i++) {
-    const row = Math.floor(Math.random() * 9);
-    const col = Math.floor(Math.random() * 9);
+    const row = Math.floor(idx / 9);
+    const col = idx % 9;
+    const backup = board[row][col];
+    board[row][col] = 0;
 
-    if (board[row][col] !== 0) {
-      const backup = board[row][col];
-      board[row][col] = 0;
-
-      // Ensure the puzzle still has a unique solution
-      const testBoard = board.map(r => [...r]);
-      if (hasUniqueSolution(testBoard)) {
-        removed++;
-      } else {
-        board[row][col] = backup;
-      }
+    // Keep the removal only if the puzzle still has exactly one solution
+    if (hasUniqueSolution(board)) {
+      removed++;
+    } else {
+      board[row][col] = backup;
     }
   }
 
@@ -260,7 +261,8 @@ export const recalculateIncorrectCells = (
 ): void => {
   for (let row = 0; row < 9; row++) {
     for (let col = 0; col < 9; col++) {
-      if (board[row][col].value === null) {
+      // Empty cells and given cells are never flagged
+      if (board[row][col].value === null || board[row][col].isInitial) {
         board[row][col].isIncorrect = false;
       } else {
         const isDuplicate = hasDuplicate(board, row, col);

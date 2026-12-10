@@ -21,8 +21,8 @@ import {
   saveGameCore,
   saveGameCoreFields,
   saveHistoryEntry,
+  pushHistoryEntry,
   loadHistoryEntry,
-  truncateHistory,
   clearHistory,
   saveSnapshot,
   loadSnapshot,
@@ -105,6 +105,8 @@ export const Game: React.FC = () => {
 
   // Track previous state for persistence diffing
   const prevStateRef = useRef<GameState | null>(null);
+  // Set by redo so the persistence effect doesn't record it as a new move
+  const redoRef = useRef(false);
 
   // --- Initial load from IndexedDB ---
   useEffect(() => {
@@ -120,7 +122,8 @@ export const Game: React.FC = () => {
 
   // --- Persist changes to IndexedDB ---
   useEffect(() => {
-    if (loading) return;
+    // Nothing is saved until a game exists (loaded, or started by the player)
+    if (loading || !hasSavedGame) return;
 
     const prev = prevStateRef.current;
     prevStateRef.current = gameState;
@@ -156,21 +159,16 @@ export const Game: React.FC = () => {
       saveGameCoreFields(delta);
     }
 
-    // If board changed and a new history entry was added (not undo/redo)
-    if (
-      prev.board !== gameState.board &&
-      gameState.historyLength > prev.historyLength
-    ) {
-      // Truncate old future entries then save new one
-      const saveOps = async () => {
-        if (prev.historyIndex < prev.historyLength - 1) {
-          await truncateHistory(prev.historyIndex);
-        }
-        await saveHistoryEntry(gameState.historyIndex, gameState.board);
-      };
-      saveOps();
+    // A new move (also hints and snapshot restores) steps the history index
+    // forward by one. Undo steps it back; redo also steps forward, so it is
+    // flagged by the handler. Saving replaces any old "redo" entries.
+    const boardChanged = prev.board !== gameState.board;
+    const wasRedo = redoRef.current;
+    if (boardChanged) redoRef.current = false;
+    if (boardChanged && !wasRedo && gameState.historyIndex === prev.historyIndex + 1) {
+      pushHistoryEntry(gameState.historyIndex, gameState.board);
     }
-  }, [gameState, loading]);
+  }, [gameState, loading, hasSavedGame]);
 
   // --- Event bus ---
   const dispatch = useGameEventBus(setGameState);
@@ -193,6 +191,8 @@ export const Game: React.FC = () => {
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
+      // Only act on the game screen, and leave browser shortcuts (Ctrl+1 …) alone
+      if (screen !== 'game' || e.ctrlKey || e.metaKey || e.altKey) return;
       // Don't enter digits while the settings sheet is open
       if (document.querySelector('dialog[open]')) return;
       if (e.key >= '1' && e.key <= '9') {
@@ -234,7 +234,7 @@ export const Game: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleNumberInput, handleClearCell, gameState.selectedCell, gameState.isComplete]);
+  }, [screen, handleNumberInput, handleClearCell, gameState.selectedCell, gameState.isComplete]);
 
   // Start new game
   const handleNewGame = async (difficulty: Difficulty): Promise<void> => {
@@ -254,7 +254,7 @@ export const Game: React.FC = () => {
       snapshotCount: 0,
       inputMode: gameState.inputMode,
       selectedNumber: null,
-      highlightNotes: true,
+      highlightNotes: gameState.highlightNotes,
     };
     setGameState(newState);
     setCurrentHint(null);
@@ -379,14 +379,9 @@ export const Game: React.FC = () => {
         newBoard[row][col].notes.clear();
       }
 
+      recalculateIncorrectCells(newBoard, prev.solution, prev.showIncorrect);
       const complete = isBoardComplete(newBoard, prev.solution);
       const newHistoryIndex = prev.historyIndex + 1;
-
-      // Save new history entry
-      saveHistoryEntry(newHistoryIndex, newBoard);
-      if (prev.historyIndex < prev.historyLength - 1) {
-        truncateHistory(prev.historyIndex);
-      }
 
       return {
         ...prev,
@@ -430,6 +425,7 @@ export const Game: React.FC = () => {
     const board = await loadHistoryEntry(newIndex);
     if (!board) return;
 
+    redoRef.current = true;
     setGameState(prev => {
       recalculateIncorrectCells(board, prev.solution, prev.showIncorrect);
       const complete = isBoardComplete(board, prev.solution);
@@ -468,12 +464,6 @@ export const Game: React.FC = () => {
       recalculateIncorrectCells(board, prev.solution, prev.showIncorrect);
       const complete = isBoardComplete(board, prev.solution);
       const newHistoryIndex = prev.historyIndex + 1;
-
-      // Save to history
-      saveHistoryEntry(newHistoryIndex, board);
-      if (prev.historyIndex < prev.historyLength - 1) {
-        truncateHistory(prev.historyIndex);
-      }
 
       return {
         ...prev,

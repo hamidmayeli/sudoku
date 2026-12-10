@@ -239,6 +239,22 @@ export async function saveHistoryEntry(
   await txDone(t);
 }
 
+/**
+ * Record a new history entry at `index`, discarding any entries at or after it
+ * (the "redo" tail). One transaction, so a new entry can never be deleted by
+ * the truncation that belongs to it.
+ */
+export async function pushHistoryEntry(
+  index: number,
+  board: Board
+): Promise<void> {
+  const t = await tx(STORE_HISTORY, 'readwrite');
+  const store = t.objectStore(STORE_HISTORY);
+  store.delete(IDBKeyRange.lowerBound(index));
+  store.put(boardToStored(board), index);
+  await txDone(t);
+}
+
 /** Remove history entries with index > keepUpTo. */
 export async function truncateHistory(keepUpTo: number): Promise<void> {
   const t = await tx(STORE_HISTORY, 'readwrite');
