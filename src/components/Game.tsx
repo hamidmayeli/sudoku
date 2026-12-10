@@ -107,6 +107,8 @@ export const Game: React.FC = () => {
   const prevStateRef = useRef<GameState | null>(null);
   // Set by redo so the persistence effect doesn't record it as a new move
   const redoRef = useRef(false);
+  // Selection before a hint moved it, so dismissing the hint can put it back
+  const selectionBeforeHintRef = useRef<GameState['selectedCell']>(null);
 
   // --- Initial load from IndexedDB ---
   useEffect(() => {
@@ -345,6 +347,8 @@ export const Game: React.FC = () => {
     if (gameState.isComplete) return;
     const hint = getAdvancedHint(gameState.board, gameState.solution);
     if (!hint) return;
+    // Keep the original selection when asking again while a hint is already open
+    if (!currentHint) selectionBeforeHintRef.current = gameState.selectedCell;
     setGameState(prev => ({
       ...prev,
       selectedCell: { row: hint.row, col: hint.col }
@@ -396,6 +400,16 @@ export const Game: React.FC = () => {
   };
 
   const closeHint = (): void => {
+    if (currentHint) {
+      const { row, col } = currentHint;
+      const restore = selectionBeforeHintRef.current;
+      // Only undo the selection the hint made; leave it if the player picked another cell
+      setGameState(prev =>
+        prev.selectedCell?.row === row && prev.selectedCell?.col === col
+          ? { ...prev, selectedCell: restore }
+          : prev
+      );
+    }
     setCurrentHint(null);
   };
 

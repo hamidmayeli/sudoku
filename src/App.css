@@ -403,8 +403,9 @@ h1, h2, h3, p { margin: 0; }
   font-size: 0.95rem;
   line-height: 1.5;
   color: var(--muted);
+  white-space: pre-line; /* multi-step hints put each step on its own line */
 }
-.hint-affected {
+.hint-count {
   font-size: 0.8rem;
   color: var(--muted);
 }

@@ -1,4 +1,5 @@
 import type { Board } from '../types/sudoku.types';
+import { findLogicalChain } from './hintChain';
 
 export interface HintResult {
   row: number;
@@ -1286,6 +1287,51 @@ export const findInvalidNote = (board: Board): HintResult | null => {
   };
 };
 
+// A digit the player entered that doesn't match the solution
+export const findIncorrectEntry = (board: Board, solution: number[][]): HintResult | null => {
+  const wrong: { row: number; col: number; conflicts: { row: number; col: number }[] }[] = [];
+
+  for (let row = 0; row < 9; row++) {
+    for (let col = 0; col < 9; col++) {
+      const cell = board[row][col];
+      if (cell.isInitial || cell.value === null || cell.value === solution[row][col]) continue;
+
+      // Cells that visibly clash with this one (same digit in row, column or box)
+      const conflicts: { row: number; col: number }[] = [];
+      for (let r = 0; r < 9; r++) {
+        for (let c = 0; c < 9; c++) {
+          if (r === row && c === col) continue;
+          const sameHouse =
+            r === row || c === col ||
+            (Math.floor(r / 3) === Math.floor(row / 3) && Math.floor(c / 3) === Math.floor(col / 3));
+          if (sameHouse && board[r][c].value === cell.value) conflicts.push({ row: r, col: c });
+        }
+      }
+      wrong.push({ row, col, conflicts });
+    }
+  }
+
+  if (wrong.length === 0) return null;
+
+  // Prefer a mistake the player can spot, i.e. one that clashes with another cell
+  const pick = wrong.find(w => w.conflicts.length > 0) ?? wrong[0];
+  const entered = board[pick.row][pick.col].value as number;
+  const correct = solution[pick.row][pick.col];
+  const where = `row ${pick.row + 1}, column ${pick.col + 1}`;
+
+  return {
+    row: pick.row,
+    col: pick.col,
+    value: correct,
+    strategy: 'Incorrect Entry',
+    explanation: pick.conflicts.length > 0
+      ? `The ${entered} in ${where} can't be right: there is already a ${entered} in the same row, column or 3×3 block. The correct digit is ${correct}. Mistakes like this make every other hint unreliable, so it's worth fixing first.`
+      : `The ${entered} in ${where} isn't correct, even though it doesn't clash with anything yet. It would make the puzzle impossible to finish. The correct digit is ${correct}.`,
+    action: 'add-value',
+    affectedCells: pick.conflicts
+  };
+};
+
 // Main hint function - tries strategies in order of complexity
 export const getAdvancedHint = (board: Board, solution: number[][]): HintResult | null => {
   const isHintConsistent = (hint: HintResult): boolean => {
@@ -1333,6 +1379,15 @@ export const getAdvancedHint = (board: Board, solution: number[][]): HintResult 
 
   hint = findUniqueRectangle(board);
   if (hint && isHintConsistent(hint)) return hint;
+
+  // Everything above reasons from the digits on the board, so a wrong entry
+  // makes it unreliable. Point the player at the mistake first.
+  hint = findIncorrectEntry(board, solution);
+  if (hint) return hint;
+
+  // Multi-step logic (several eliminations in a row) before giving up
+  hint = findLogicalChain(board, solution);
+  if (hint) return hint;
 
   // If no logical hint found, fall back to a random correct cell
   const emptyCells: { row: number; col: number }[] = [];

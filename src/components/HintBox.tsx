@@ -21,7 +21,7 @@ export const HintBox: React.FC<HintBoxProps> = ({ hint, onAccept, onReject }) =>
       <h2 className="hint-title">{hint.strategy}</h2>
       <p className="hint-explanation">{hint.explanation}</p>
       {affected > 0 && (
-        <p className="hint-affected">{affected} cell{affected === 1 ? '' : 's'} highlighted on the board</p>
+        <p className="hint-count">{affected} cell{affected === 1 ? '' : 's'} highlighted on the board</p>
       )}
       <div className="hint-actions">
         <button type="button" className="text-btn" onClick={onReject}>
