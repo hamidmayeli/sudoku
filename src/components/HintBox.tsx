@@ -1,5 +1,6 @@
 import React from 'react';
 import type { HintResult } from '../types/sudoku.types';
+import { Icon } from './Icon';
 
 interface HintBoxProps {
   hint: HintResult;
@@ -8,42 +9,28 @@ interface HintBoxProps {
 }
 
 export const HintBox: React.FC<HintBoxProps> = ({ hint, onAccept, onReject }) => {
+  const affected = hint.affectedCells?.length ?? 0;
+
   return (
-    <div className="hint-box">
-      <div className="hint-box-header">
-        <h3>💡 Hint: {hint.strategy}</h3>
+    <section className="hint-box" aria-label="Hint">
+      <div className="sheet-handle" aria-hidden="true" />
+      <div className="hint-kicker">
+        <Icon name="bulb" size={18} />
+        <span>Hint</span>
       </div>
-
-      <div className="hint-box-body">
-        <div className="hint-explanation">
-          <p>{hint.explanation}</p>
-        </div>
-
-        {hint.affectedCells && hint.affectedCells.length > 0 && (
-          <div className="hint-affected">
-            <strong>Affected cells:</strong> {hint.affectedCells.length} cell(s) highlighted
-          </div>
-        )}
-      </div>
-
-      <div className="hint-box-actions">
-        <button 
-          className="hint-button-reject" 
-          onClick={onReject}
-          aria-label="Reject hint"
-          title="Reject hint"
-        >
-          ✕
+      <h2 className="hint-title">{hint.strategy}</h2>
+      <p className="hint-explanation">{hint.explanation}</p>
+      {affected > 0 && (
+        <p className="hint-affected">{affected} cell{affected === 1 ? '' : 's'} highlighted on the board</p>
+      )}
+      <div className="hint-actions">
+        <button type="button" className="text-btn" onClick={onReject}>
+          Dismiss
         </button>
-        <button 
-          className="hint-button-accept" 
-          onClick={onAccept}
-          aria-label="Accept hint"
-          title="Accept hint"
-        >
-          ✓
+        <button type="button" className="text-btn primary" onClick={onAccept}>
+          Apply
         </button>
       </div>
-    </div>
+    </section>
   );
 };

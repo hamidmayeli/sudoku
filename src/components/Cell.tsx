@@ -7,13 +7,17 @@ interface CellProps {
   col: number;
   isSelected: boolean;
   isHighlighted: boolean;
+  isRelated?: boolean;
   isHintAffected?: boolean;
   isHintTarget?: boolean;
   hintValue?: number;
   hintAction?: 'add-value' | 'add-note' | 'remove-note';
   invalidNotes?: number[];
+  tabStop?: boolean;
   onClick: () => void;
 }
+
+const DIGITS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 export const Cell: React.FC<CellProps> = ({
   cell,
@@ -21,32 +25,54 @@ export const Cell: React.FC<CellProps> = ({
   col,
   isSelected,
   isHighlighted,
+  isRelated = false,
   isHintAffected = false,
   isHintTarget = false,
   hintValue,
   hintAction,
   invalidNotes = [],
+  tabStop = false,
   onClick
 }) => {
-  const isNoteInvalid = (note: number): boolean => {
-    return invalidNotes.includes(note);
-  };
+  const isNoteInvalid = (note: number): boolean => invalidNotes.includes(note);
+
   const getClassName = (): string => {
     const classes = ['cell'];
-    
+
+    if (isRelated) classes.push('related');
     if (isSelected) classes.push('selected');
     if (isHighlighted) classes.push('highlighted');
     if (isHintAffected) classes.push('hint-affected');
     if (isHintTarget) classes.push('hint-target');
     if (cell.isInitial) classes.push('initial');
     if (cell.isIncorrect) classes.push('incorrect');
-    
-    // Add border classes for 3x3 boxes
-    if (col % 3 === 2 && col !== 8) classes.push('right-border');
-    if (row % 3 === 2 && row !== 8) classes.push('bottom-border');
-    
+
     return classes.join(' ');
   };
+
+  const getLabel = (): string => {
+    const position = `Row ${row + 1}, column ${col + 1}`;
+    if (cell.value !== null) {
+      return `${position}, ${cell.value}${cell.isInitial ? ', given' : ''}${cell.isIncorrect ? ', incorrect' : ''}`;
+    }
+    if (cell.notes.size > 0) {
+      return `${position}, empty, notes ${[...cell.notes].sort().join(' ')}`;
+    }
+    return `${position}, empty`;
+  };
+
+  const renderNotes = (showInvalid: boolean) => (
+    <span className="notes" aria-hidden="true">
+      {DIGITS.map(num => (
+        <span
+          key={num}
+          className={`note${showInvalid && cell.notes.has(num) && isNoteInvalid(num) ? ' note-hint-remove' : ''}`}
+        >
+          {cell.notes.has(num) ? num : ''}
+        </span>
+      ))}
+    </span>
+  );
 
   const renderContent = () => {
     // Show hint value preview for target cell
@@ -54,19 +80,8 @@ export const Cell: React.FC<CellProps> = ({
       if (hintAction === 'add-value') {
         return <span className="cell-value hint-preview-add">{hintValue}</span>;
       } else if (hintAction === 'remove-note') {
-        // Show notes with those to be removed highlighted in red
-        return (
-          <div className="notes">
-            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(num => (
-              <span 
-                key={num} 
-                className={`note ${cell.notes.has(num) ? 'note-visible' : ''} ${cell.notes.has(num) && isNoteInvalid(num) ? 'note-hint-remove' : ''}`}
-              >
-                {cell.notes.has(num) ? num : ''}
-              </span>
-            ))}
-          </div>
-        );
+        // Show notes with those to be removed highlighted
+        return renderNotes(true);
       }
     }
 
@@ -74,22 +89,20 @@ export const Cell: React.FC<CellProps> = ({
     if (cell.value !== null) {
       return <span className="cell-value">{cell.value}</span>;
     } else if (cell.notes.size > 0) {
-      return (
-        <div className="notes">
-          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(num => (
-            <span key={num} className="note">
-              {cell.notes.has(num) ? num : ''}
-            </span>
-          ))}
-        </div>
-      );
+      return renderNotes(false);
     }
     return null;
   };
 
   return (
-    <div className={getClassName()} onClick={onClick}>
+    <button
+      type="button"
+      className={getClassName()}
+      onClick={onClick}
+      aria-label={getLabel()}
+      tabIndex={tabStop ? 0 : -1}
+    >
       {renderContent()}
-    </div>
+    </button>
   );
 };

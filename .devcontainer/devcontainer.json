@@ -1,14 +1,17 @@
 {
-  "name": "Sudoku",
-  "image": "node:lts-bookworm",
-  "postCreateCommand": "corepack enable && corepack prepare pnpm@latest --activate && pnpm install && pnpm add -D typescript@latest",
-  "forwardPorts": [5173],
-  "customizations": {
-    "vscode": {
-      "extensions": [
-        "ms-vscode.vscode-typescript-next",
-        "pnpm.pnpm-vscode-extension"
-      ]
-    }
-  }
+	"name": "Node.js & TypeScript",
+	"image": "mcr.microsoft.com/devcontainers/typescript-node:5-26-trixie",
+	"features": {
+		"ghcr.io/devcontainers/features/node:2": {}
+	},
+	"forwardPorts": [
+		5173
+	],
+	"customizations": {
+		"vscode": {
+			"extensions": [
+				"Anthropic.claude-code"
+			]
+		}
+	}
 }

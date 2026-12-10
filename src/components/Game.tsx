@@ -1,8 +1,10 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Board } from './Board';
-import { Controls } from './Controls';
+import { Header } from './Header';
+import { Toolbar } from './Toolbar';
 import { Keypad } from './Keypad';
 import { StartPage } from './StartPage';
+import { SettingsSheet } from './SettingsSheet';
 import { HintBox } from './HintBox';
 import type { GameState, Difficulty, HintResult } from '../types/sudoku.types';
 import { useTheme } from '../hooks/useTheme';
@@ -93,9 +95,11 @@ function makeDefaultState(): GameState {
 }
 
 export const Game: React.FC = () => {
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, look, setLook } = useTheme();
   const [loading, setLoading] = useState(true);
-  const [gameStarted, setGameStarted] = useState(false);
+  const [screen, setScreen] = useState<'home' | 'game'>('home');
+  const [hasSavedGame, setHasSavedGame] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [currentHint, setCurrentHint] = useState<HintResult | null>(null);
   const [gameState, setGameState] = useState<GameState>(makeDefaultState);
 
@@ -108,7 +112,7 @@ export const Game: React.FC = () => {
       const core = await loadGameCore();
       if (core) {
         setGameState(coreToGameState(core));
-        setGameStarted(true);
+        setHasSavedGame(true);
       }
       setLoading(false);
     })();
@@ -189,6 +193,8 @@ export const Game: React.FC = () => {
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
+      // Don't enter digits while the settings sheet is open
+      if (document.querySelector('dialog[open]')) return;
       if (e.key >= '1' && e.key <= '9') {
         handleNumberInput(parseInt(e.key));
       } else if (e.key === 'Backspace' || e.key === 'Delete') {
@@ -251,7 +257,9 @@ export const Game: React.FC = () => {
       highlightNotes: true,
     };
     setGameState(newState);
-    setGameStarted(true);
+    setCurrentHint(null);
+    setHasSavedGame(true);
+    setScreen('game');
 
     // Persist initial state
     await saveGameCore(gameStateToCore(newState));
@@ -478,78 +486,102 @@ export const Game: React.FC = () => {
     });
   };
 
-  // Disabled digits
-  const getDisabledDigits = (): Set<number> => {
-    if (gameState.notesMode) return new Set<number>();
-    const digitCounts = new Map<number, number>();
-    for (let row = 0; row < 9; row++) {
-      for (let col = 0; col < 9; col++) {
-        const value = gameState.board[row][col].value;
-        if (value !== null) {
-          digitCounts.set(value, (digitCounts.get(value) || 0) + 1);
-        }
+  // How many times each digit (1-9) is on the board
+  const digitCounts = useMemo(() => {
+    const counts = new Array<number>(10).fill(0);
+    for (const row of gameState.board) {
+      for (const cell of row) {
+        if (cell.value !== null) counts[cell.value]++;
       }
     }
+    return counts;
+  }, [gameState.board]);
+
+  // Digits that are already placed 9 times can't be entered again
+  const getDisabledDigits = (): Set<number> => {
     const disabled = new Set<number>();
+    if (gameState.notesMode) return disabled;
     for (let digit = 1; digit <= 9; digit++) {
-      if (digitCounts.get(digit) === 9) disabled.add(digit);
+      if (digitCounts[digit] >= 9) disabled.add(digit);
     }
     return disabled;
   };
 
+  const goHome = (): void => {
+    setCurrentHint(null);
+    setScreen('home');
+  };
+
   if (loading) {
-    return <div className="game-container"><p>Loading…</p></div>;
+    return <div className="loading" role="status">Loading…</div>;
   }
 
-  if (!gameStarted) {
+  const inGame = screen === 'game';
+
+  const settings = (
+    <SettingsSheet
+      open={settingsOpen}
+      onClose={() => setSettingsOpen(false)}
+      look={look}
+      onSelectLook={setLook}
+      theme={theme}
+      onToggleTheme={toggleTheme}
+      game={inGame ? {
+        showIncorrect: gameState.showIncorrect,
+        inputMode: gameState.inputMode,
+        highlightNotes: gameState.highlightNotes,
+        onToggleIncorrect: handleToggleIncorrect,
+        onToggleInputMode: handleToggleInputMode,
+        onToggleHighlightNotes: handleToggleHighlightNotes,
+        onRestartGame: handleRestartGame,
+      } : null}
+    />
+  );
+
+  if (!inGame) {
+    const savedGame = hasSavedGame && !gameState.isComplete
+      ? { board: gameState.board, difficulty: gameState.difficulty }
+      : null;
     return (
-      <StartPage
-        theme={theme}
-        onStartGame={handleNewGame}
-        onToggleTheme={toggleTheme}
-      />
+      <>
+        <StartPage
+          theme={theme}
+          look={look}
+          savedGame={savedGame}
+          onStartGame={handleNewGame}
+          onContinue={() => setScreen('game')}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onToggleTheme={toggleTheme}
+        />
+        {settings}
+      </>
     );
   }
 
+  const numberFirst = gameState.inputMode === 'number-first';
+  const keypadDisabled = gameState.isComplete || (gameState.inputMode === 'cell-first' && !gameState.selectedCell);
+
   return (
-    <div className="game-container">
-      <Controls
-        showIncorrect={gameState.showIncorrect}
-        notesMode={gameState.notesMode}
-        isComplete={gameState.isComplete}
+    <div className="game">
+      <Header
         theme={theme}
-        canUndo={gameState.historyIndex > 0}
-        canRedo={gameState.historyIndex < gameState.historyLength - 1}
-        hasSnapshots={gameState.snapshotCount > 0}
-        snapshotCount={gameState.snapshotCount}
-        inputMode={gameState.inputMode}
-        highlightNotes={gameState.highlightNotes}
-        onNewGame={handleNewGame}
-        onRestartGame={handleRestartGame}
-        onToggleIncorrect={handleToggleIncorrect}
-        onToggleNotes={handleToggleNotes}
+        onNewGame={goHome}
+        onOpenSettings={() => setSettingsOpen(true)}
         onToggleTheme={toggleTheme}
-        onHint={handleHint}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-        onTakeSnapshot={handleTakeSnapshot}
-        onUndoToSnapshot={handleUndoToSnapshot}
-        onToggleInputMode={handleToggleInputMode}
-        onToggleHighlightNotes={handleToggleHighlightNotes}
       />
-      <div className="board-section">
-        {currentHint && (
-          <HintBox
-            hint={currentHint}
-            onAccept={applyHint}
-            onReject={closeHint}
-          />
+
+      <div className="game-board">
+        {gameState.isComplete && (
+          <div className="complete-message" role="status">
+            <strong>Solved!</strong> You completed the puzzle.
+            <button type="button" className="text-btn primary" onClick={goHome}>New game</button>
+          </div>
         )}
         <Board
           board={gameState.board}
           selectedCell={gameState.selectedCell}
           highlightedValue={
-            gameState.inputMode === 'number-first'
+            numberFirst
               ? gameState.selectedNumber && gameState.selectedNumber !== 0 ? gameState.selectedNumber : null
               : gameState.selectedCell
                 ? gameState.board[gameState.selectedCell.row][gameState.selectedCell.col].value
@@ -560,15 +592,42 @@ export const Game: React.FC = () => {
           hintAffectedCells={currentHint?.affectedCells || []}
           currentHint={currentHint}
         />
+      </div>
+
+      <div className="game-side">
+        <Toolbar
+          notesMode={gameState.notesMode}
+          isComplete={gameState.isComplete}
+          canUndo={gameState.historyIndex > 0}
+          canRedo={gameState.historyIndex < gameState.historyLength - 1}
+          hasSnapshots={gameState.snapshotCount > 0}
+          snapshotCount={gameState.snapshotCount}
+          clearDisabled={keypadDisabled}
+          isClearSelected={numberFirst ? gameState.selectedNumber === 0 : undefined}
+          onToggleNotes={handleToggleNotes}
+          onClear={handleClearCell}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onTakeSnapshot={handleTakeSnapshot}
+          onUndoToSnapshot={handleUndoToSnapshot}
+          onHint={handleHint}
+        />
+        {currentHint && (
+          <HintBox
+            hint={currentHint}
+            onAccept={applyHint}
+            onReject={closeHint}
+          />
+        )}
         <Keypad
           onNumberClick={handleNumberInput}
-          onClear={handleClearCell}
-          disabled={gameState.isComplete || (gameState.inputMode === 'cell-first' && !gameState.selectedCell)}
-          selectedNumber={gameState.inputMode === 'number-first' ? gameState.selectedNumber : undefined}
-          isClearSelected={gameState.inputMode === 'number-first' && gameState.selectedNumber === 0}
+          disabled={keypadDisabled}
+          selectedNumber={numberFirst ? gameState.selectedNumber : undefined}
+          digitCounts={digitCounts}
           disabledDigits={getDisabledDigits()}
         />
       </div>
+      {settings}
     </div>
   );
 };

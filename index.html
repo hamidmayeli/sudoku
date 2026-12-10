@@ -8,6 +8,22 @@
     <meta name="theme-color" content="#ffffff" />
     <link rel="apple-touch-icon" href="/pwa-192x192.png" />
     <title>Sudoku</title>
+    <script>
+      // Apply the saved look and theme before first paint (avoids a flash)
+      (function () {
+        try {
+          var r = document.documentElement;
+          var t = localStorage.getItem('sudoku-theme');
+          if (t !== 'light' && t !== 'dark') {
+            t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
+          var l = localStorage.getItem('sudoku-look');
+          if (['paper', 'graphite', 'soft', 'bauhaus'].indexOf(l) < 0) l = 'paper';
+          r.setAttribute('data-theme', t);
+          r.setAttribute('data-look', l);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
