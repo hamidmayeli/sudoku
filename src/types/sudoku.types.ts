@@ -11,6 +11,23 @@ export interface CellData {
 
 export type Board = CellData[][];
 
+export interface HintPatternCell {
+  row: number;
+  col: number;
+  /** pivot = solid outline, wing = dashed outline, member = plain outline */
+  role?: 'pivot' | 'wing' | 'member';
+}
+
+/** Cells to outline on the board, and optional lines joining them. */
+export interface HintPattern {
+  cells: HintPatternCell[];
+  links?: {
+    from: { row: number; col: number };
+    to: { row: number; col: number };
+    kind?: 'strong' | 'weak'; // strong = solid line, weak = dotted
+  }[];
+}
+
 export interface HintResult {
   row: number;
   col: number;
@@ -25,6 +42,7 @@ export interface HintResult {
     type: 'row' | 'col' | 'block';
     index: number;
   }[];
+  pattern?: HintPattern; // outlines drawn on the board
 }
 
 export interface GameState {

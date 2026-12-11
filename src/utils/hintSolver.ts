@@ -1,4 +1,4 @@
-import type { Board } from '../types/sudoku.types';
+import type { Board, HintPattern } from '../types/sudoku.types';
 import { findLogicalChain } from './hintChain';
 
 export interface HintResult {
@@ -15,6 +15,7 @@ export interface HintResult {
     type: 'row' | 'col' | 'block';
     index: number;
   }[];
+  pattern?: HintPattern; // outlines drawn on the board
 }
 
 // Calculate possible candidates for each cell
@@ -1076,7 +1077,18 @@ export const findXYWing = (board: Board): HintResult | null => {
             return {
               ...result,
               strategy: 'XY-Wing',
-              explanation: `An XY-Wing pattern was found with pivot at (${pivot.row + 1},${pivot.col + 1}) containing ${pivot.candidates.join('/')} and wings at (${w1.row + 1},${w1.col + 1}) and (${w2.row + 1},${w2.col + 1}). This pattern allows eliminating ${Z} from cells that can see both wings. After elimination, cell at row ${result.row + 1}, column ${result.col + 1} must be ${result.value}.`,
+              explanation: `An XY-Wing pattern was found with pivot at (${pivot.row + 1},${pivot.col + 1}) containing ${pivot.candidates.join('/')} and wings at (${w1.row + 1},${w1.col + 1}) and (${w2.row + 1},${w2.col + 1}). This pattern allows eliminating ${Z} from cells that can see both wings. After elimination, cell at row ${result.row + 1}, column ${result.col + 1} must be ${result.value}. On the board the pivot is outlined solid and the wings dashed.`,
+              pattern: {
+                cells: [
+                  { row: pivot.row, col: pivot.col, role: 'pivot' },
+                  { row: w1.row, col: w1.col, role: 'wing' },
+                  { row: w2.row, col: w2.col, role: 'wing' }
+                ],
+                links: [
+                  { from: { row: pivot.row, col: pivot.col }, to: { row: w1.row, col: w1.col }, kind: 'weak' },
+                  { from: { row: pivot.row, col: pivot.col }, to: { row: w2.row, col: w2.col }, kind: 'weak' }
+                ]
+              },
               affectedCells: [
                 { row: pivot.row, col: pivot.col },
                 { row: w1.row, col: w1.col },

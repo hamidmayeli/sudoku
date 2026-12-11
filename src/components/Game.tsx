@@ -8,6 +8,7 @@ import { SettingsSheet } from './SettingsSheet';
 import { HintBox } from './HintBox';
 import type { GameState, Difficulty, HintResult } from '../types/sudoku.types';
 import { useTheme } from '../hooks/useTheme';
+import { useStoredFlag } from '../hooks/useStoredFlag';
 import { useGameEventBus } from '../hooks/useGameEventBus';
 import {
   generateGame,
@@ -16,6 +17,7 @@ import {
   recalculateIncorrectCells
 } from '../utils/sudoku';
 import { getAdvancedHint } from '../utils/hintSolver';
+import { parseImportedGame } from '../utils/importGame';
 import {
   loadGameCore,
   saveGameCore,
@@ -101,6 +103,9 @@ export const Game: React.FC = () => {
   const [hasSavedGame, setHasSavedGame] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [currentHint, setCurrentHint] = useState<HintResult | null>(null);
+  // Two-step hints: show the technique first, reveal the cells on request
+  const [twoStepHints, toggleTwoStepHints] = useStoredFlag('sudoku-two-step-hints', false);
+  const [hintRevealed, setHintRevealed] = useState(true);
   const [gameState, setGameState] = useState<GameState>(makeDefaultState);
 
   // Track previous state for persistence diffing
@@ -115,7 +120,10 @@ export const Game: React.FC = () => {
     (async () => {
       const core = await loadGameCore();
       if (core) {
-        setGameState(coreToGameState(core));
+        const loaded = coreToGameState(core);
+        // Older versions could leave a hint's cell selected in Number First mode
+        if (loaded.inputMode === 'number-first') loaded.selectedCell = null;
+        setGameState(loaded);
         setHasSavedGame(true);
       }
       setLoading(false);
@@ -302,6 +310,25 @@ export const Game: React.FC = () => {
     setCurrentHint(null);
   };
 
+  // Replace the current game with one pasted from an export. Returns an error message, or null on success.
+  const handleImportGame = async (text: string): Promise<string | null> => {
+    const result = parseImportedGame(text.trim());
+    if (!result.ok) return result.error;
+
+    const board = storedToBoard(result.core.board);
+    recalculateIncorrectCells(board, result.core.solution, result.core.showIncorrect);
+    const newState = coreToGameState({ ...result.core, board: boardToStored(board) });
+
+    await clearAllGameData();
+    setGameState(newState);
+    setCurrentHint(null);
+    setHasSavedGame(true);
+    setScreen('game');
+    await saveGameCore(gameStateToCore(newState));
+    await saveHistoryEntry(0, board);
+    return null;
+  };
+
   // Toggle show incorrect
   const handleToggleIncorrect = (): void => {
     setGameState(prev => {
@@ -330,7 +357,8 @@ export const Game: React.FC = () => {
     setGameState(prev => ({
       ...prev,
       inputMode: prev.inputMode === 'cell-first' ? 'number-first' : 'cell-first',
-      selectedNumber: null
+      selectedNumber: null,
+      selectedCell: prev.inputMode === 'cell-first' ? null : prev.selectedCell
     }));
   };
 
@@ -343,23 +371,55 @@ export const Game: React.FC = () => {
   };
 
   // Get hint
+  // In Number First mode cells aren't selected by the player, so a hint's selection
+  // must never outlive the hint. In Cell First mode the player's own selection comes back.
+  const selectionToKeep: GameState['selectedCell'] =
+    gameState.inputMode === 'number-first' ? null : gameState.selectedCell;
+
   const handleHint = (): void => {
     if (gameState.isComplete) return;
     const hint = getAdvancedHint(gameState.board, gameState.solution);
     if (!hint) return;
+    if (twoStepHints) {
+      // Step 1: only the technique's name. Nothing is highlighted or selected yet.
+      if (currentHint && hintRevealed) {
+        // A previous hint was already revealed: hand its selection back first
+        const { row, col } = currentHint;
+        const restore = selectionBeforeHintRef.current;
+        setGameState(prev =>
+          prev.selectedCell?.row === row && prev.selectedCell?.col === col
+            ? { ...prev, selectedCell: restore }
+            : prev
+        );
+      }
+      setHintRevealed(false);
+      setCurrentHint(hint);
+      return;
+    }
     // Keep the original selection when asking again while a hint is already open
-    if (!currentHint) selectionBeforeHintRef.current = gameState.selectedCell;
+    if (!currentHint || !hintRevealed) selectionBeforeHintRef.current = selectionToKeep;
     setGameState(prev => ({
       ...prev,
       selectedCell: { row: hint.row, col: hint.col }
     }));
+    setHintRevealed(true);
     setCurrentHint(hint);
+  };
+
+  // Step 2 of a two-step hint: show the cells and the explanation
+  const revealHint = (): void => {
+    if (!currentHint) return;
+    const { row, col } = currentHint;
+    selectionBeforeHintRef.current = selectionToKeep;
+    setGameState(prev => ({ ...prev, selectedCell: { row, col } }));
+    setHintRevealed(true);
   };
 
   // Apply hint
   const applyHint = (): void => {
     if (!currentHint) return;
     const { row, col, value, action, invalidNotes, allCellsWithInvalidNotes } = currentHint;
+    const restoreSelection = selectionBeforeHintRef.current;
 
     setGameState(prev => {
       const newBoard = prev.board.map(r => r.map(c => ({ ...c, notes: new Set(c.notes) })));
@@ -393,6 +453,11 @@ export const Game: React.FC = () => {
         isComplete: complete,
         historyIndex: newHistoryIndex,
         historyLength: newHistoryIndex + 1,
+        // Hand the selection back: the hint's cell shouldn't stay selected
+        selectedCell:
+          prev.selectedCell?.row === row && prev.selectedCell?.col === col
+            ? restoreSelection
+            : prev.selectedCell,
       };
     });
 
@@ -400,7 +465,8 @@ export const Game: React.FC = () => {
   };
 
   const closeHint = (): void => {
-    if (currentHint) {
+    // Before the reveal the hint never touched the selection
+    if (currentHint && hintRevealed) {
       const { row, col } = currentHint;
       const restore = selectionBeforeHintRef.current;
       // Only undo the selection the hint made; leave it if the player picked another cell
@@ -530,6 +596,9 @@ export const Game: React.FC = () => {
       onSelectLook={setLook}
       theme={theme}
       onToggleTheme={toggleTheme}
+      onImport={handleImportGame}
+      twoStepHints={twoStepHints}
+      onToggleTwoStepHints={toggleTwoStepHints}
       game={inGame ? {
         showIncorrect: gameState.showIncorrect,
         inputMode: gameState.inputMode,
@@ -562,6 +631,8 @@ export const Game: React.FC = () => {
     );
   }
 
+  // What the board shows of the hint: nothing until a two-step hint is revealed
+  const shownHint = currentHint && hintRevealed ? currentHint : null;
   const numberFirst = gameState.inputMode === 'number-first';
   const keypadDisabled = gameState.isComplete || (gameState.inputMode === 'cell-first' && !gameState.selectedCell);
 
@@ -593,8 +664,8 @@ export const Game: React.FC = () => {
           }
           highlightNotes={gameState.highlightNotes}
           onCellClick={handleCellClick}
-          hintAffectedCells={currentHint?.affectedCells || []}
-          currentHint={currentHint}
+          hintAffectedCells={shownHint?.affectedCells || []}
+          currentHint={shownHint}
         />
       </div>
 
@@ -619,6 +690,8 @@ export const Game: React.FC = () => {
         {currentHint && (
           <HintBox
             hint={currentHint}
+            revealed={hintRevealed}
+            onReveal={revealHint}
             onAccept={applyHint}
             onReject={closeHint}
           />

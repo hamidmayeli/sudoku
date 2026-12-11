@@ -4,11 +4,14 @@ import { Icon } from './Icon';
 
 interface HintBoxProps {
   hint: HintResult;
+  /** false = two-step hint that still has to be revealed */
+  revealed: boolean;
+  onReveal: () => void;
   onAccept: () => void;
   onReject: () => void;
 }
 
-export const HintBox: React.FC<HintBoxProps> = ({ hint, onAccept, onReject }) => {
+export const HintBox: React.FC<HintBoxProps> = ({ hint, revealed, onReveal, onAccept, onReject }) => {
   const affected = hint.affectedCells?.length ?? 0;
 
   return (
@@ -19,17 +22,29 @@ export const HintBox: React.FC<HintBoxProps> = ({ hint, onAccept, onReject }) =>
         <span>Hint</span>
       </div>
       <h2 className="hint-title">{hint.strategy}</h2>
-      <p className="hint-explanation">{hint.explanation}</p>
-      {affected > 0 && (
+      {revealed ? (
+        <p className="hint-explanation">{hint.explanation}</p>
+      ) : (
+        <p className="hint-explanation">
+          Look for this technique on the board. Reveal shows where it applies.
+        </p>
+      )}
+      {revealed && affected > 0 && (
         <p className="hint-count">{affected} cell{affected === 1 ? '' : 's'} highlighted on the board</p>
       )}
       <div className="hint-actions">
         <button type="button" className="text-btn" onClick={onReject}>
           Dismiss
         </button>
-        <button type="button" className="text-btn primary" onClick={onAccept}>
-          Apply
-        </button>
+        {revealed ? (
+          <button type="button" className="text-btn primary" onClick={onAccept}>
+            Apply
+          </button>
+        ) : (
+          <button type="button" className="text-btn primary" onClick={onReveal}>
+            Reveal
+          </button>
+        )}
       </div>
     </section>
   );

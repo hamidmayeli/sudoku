@@ -100,6 +100,7 @@ export const Cell: React.FC<CellProps> = ({
       className={getClassName()}
       onClick={onClick}
       aria-label={getLabel()}
+      data-cell={`${row}-${col}`}
       tabIndex={tabStop ? 0 : -1}
     >
       {renderContent()}

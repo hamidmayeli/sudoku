@@ -218,6 +218,37 @@ h1, h2, h3, p { margin: 0; }
   gap: 12px;
 }
 
+.board-wrap {
+  position: relative;
+  width: 100%;
+}
+.pattern-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.pattern-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+.pattern-ring.wing {
+  stroke-dasharray: 6 4;
+}
+.pattern-link {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+.pattern-link.weak {
+  stroke-dasharray: 1 6;
+  stroke-width: 3;
+}
+
 .board {
   container-type: inline-size;
   width: 100%;
@@ -526,6 +557,16 @@ dialog.sheet::backdrop {
   font-weight: 600;
   cursor: pointer;
 }
+.switch-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.switch-note {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--muted);
+}
 .switch {
   appearance: none;
   -webkit-appearance: none;
@@ -563,6 +604,38 @@ dialog.sheet::backdrop {
   display: flex;
   gap: 12px;
   margin-top: 16px;
+}
+.import-box {
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.import-box summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 700;
+}
+.import-help {
+  margin: 4px 0 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.import-text {
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 10px;
+  resize: vertical;
+  border: var(--btn-border);
+  border-radius: var(--btn-radius);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+}
+.import-box .text-btn {
+  width: 100%;
 }
 .sheet-status {
   min-height: 1.5em;

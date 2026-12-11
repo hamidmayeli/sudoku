@@ -10,7 +10,7 @@
  * line of reasoning plus the digit it unlocks. Every technique here is a
  * sound deduction, so the answer always matches the unique solution.
  */
-import type { Board } from '../types/sudoku.types';
+import type { Board, HintPattern } from '../types/sudoku.types';
 import type { HintResult } from './hintSolver';
 
 type Mask = number; // bit d set = digit d is a candidate (bits 1-9)
@@ -33,6 +33,8 @@ interface Step {
   cells: number[]; // cells that form the pattern (for highlighting)
   deps: Dependency[]; // used to drop steps the final digit doesn't need
   trial?: { cell: number; digit: number }; // set for Trial and Contradiction
+  pivot?: number; // for wings: the pivot cell
+  links?: [number, number, 'strong' | 'weak'][]; // lines to draw between pattern cells
 }
 
 const ALL: Mask = 0b1111111110;
@@ -131,14 +133,15 @@ const makeStep = (
   why: string,
   cells: number[],
   proposed: [number, Mask][],
-  deps: Dependency[]
+  deps: Dependency[],
+  extra: { pivot?: number; links?: Step['links'] } = {}
 ): Step | null => {
   const elims: [number, Mask][] = [];
   for (const [i, m] of proposed) {
     const real = s.c[i] & m;
     if (real) elims.push([i, real]);
   }
-  return elims.length > 0 ? { name, why, elims, cells, deps } : null;
+  return elims.length > 0 ? { name, why, elims, cells, deps, ...extra } : null;
 };
 
 const describeElims = (elims: [number, Mask][]): string => {
@@ -344,7 +347,8 @@ const turbotFish = (s: State): Step | null => {
               `For ${d}: if ${cellName(a)} is not ${d}, then ${cellName(b)} is, which rules out ${d} in ${cellName(c)}, so ${cellName(e)} is ${d}. Either way ${cellName(a)} or ${cellName(e)} holds ${d}, so any cell that sees both can't be ${d}.`,
               [a, b, c, e],
               targets.map(i => [i, BIT(d)] as [number, Mask]),
-              [{ cells: [...HOUSES[links[x].h], ...HOUSES[links[y].h]], mask: BIT(d) }]
+              [{ cells: [...HOUSES[links[x].h], ...HOUSES[links[y].h]], mask: BIT(d) }],
+              { links: [[a, b, 'strong'], [b, c, 'weak'], [c, e, 'strong']] }
             );
             if (step) return step;
           }
@@ -378,7 +382,8 @@ const xyWing = (s: State): Step | null => {
         `${cellName(p)} is ${x} or ${y}. If it's ${x}, ${cellName(w1)} becomes ${z}; if it's ${y}, ${cellName(w2)} becomes ${z}. Either way ${z} lands in ${cellName(w1)} or ${cellName(w2)}, so any cell that sees both can't be ${z}.`,
         [p, w1, w2],
         targets.map(i => [i, BIT(z)] as [number, Mask]),
-        [{ cells: [p, w1, w2], mask: ALL }]
+        [{ cells: [p, w1, w2], mask: ALL }],
+        { pivot: p, links: [[p, w1, 'weak'], [p, w2, 'weak']] }
       );
       if (step) return step;
     }
@@ -405,7 +410,8 @@ const xyzWing = (s: State): Step | null => {
         `${cellName(p)} holds ${digitList(s.c[p])}, with ${cellName(w1)} and ${cellName(w2)} as its wings. Whichever digit ${cellName(p)} takes, ${z} ends up in one of these three cells, so any cell that sees all three can't be ${z}.`,
         [p, w1, w2],
         targets.map(i => [i, BIT(z)] as [number, Mask]),
-        [{ cells: [p, w1, w2], mask: ALL }]
+        [{ cells: [p, w1, w2], mask: ALL }],
+        { pivot: p, links: [[p, w1, 'weak'], [p, w2, 'weak']] }
       );
       if (step) return step;
     }
@@ -437,7 +443,8 @@ const wWing = (s: State): Step | null => {
             `${cellName(p)} and ${cellName(q)} both hold only ${x}/${y}. In ${houseName(h)}, ${y} must go in ${cellName(a)} or ${cellName(b)}, which link to them. So one of them ends up as ${x}, and any cell that sees both can't be ${x}.`,
             [p, q, a, b],
             targets.map(i => [i, BIT(x)] as [number, Mask]),
-            [{ cells: [p, q], mask: ALL }, { cells: HOUSES[h], mask: BIT(y) }]
+            [{ cells: [p, q], mask: ALL }, { cells: HOUSES[h], mask: BIT(y) }],
+            { links: [[p, a, 'weak'], [a, b, 'strong'], [b, q, 'weak']] }
           );
           if (step) return step;
         }
@@ -637,6 +644,7 @@ export const findLogicalChain = (board: Board, solution: number[][]): HintResult
   }
   if (kept.length === 0) return null;
 
+  const hasPattern = kept.length === 1 && !kept[0].trial;
   const lines = kept.map(
     (s, n) => `${n + 1}. ${s.name}: ${s.why} (${describeElims(s.elims)}.)`
   );
@@ -644,7 +652,8 @@ export const findLogicalChain = (board: Board, solution: number[][]): HintResult
     (kept.length === 1 ? 'One deduction unlocks a cell:\n' : `${kept.length} deductions in a row unlock a cell:\n`) +
     lines.join('\n') +
     `\nResult: ${single.text}` +
-    '\n(R3C7 means row 3, column 7.)';
+    '\n(R3C7 means row 3, column 7.)' +
+    (hasPattern ? ' The pattern is outlined on the board.' : '');
 
   const names = [...new Set(kept.map(s => s.name))];
   const strategy =
@@ -659,11 +668,26 @@ export const findLogicalChain = (board: Board, solution: number[][]): HintResult
   }
   involved.delete(single.idx);
 
+  // Outline the pattern when there is just one step to explain
+  let pattern: HintPattern | undefined;
+  if (kept.length === 1 && !kept[0].trial) {
+    const only = kept[0];
+    const at = (i: number) => ({ row: ROW(i), col: COL(i) });
+    pattern = {
+      cells: only.cells.map(i => ({
+        ...at(i),
+        role: i === only.pivot ? 'pivot' : only.pivot !== undefined ? 'wing' : 'member',
+      })),
+      links: only.links?.map(([from, to, kind]) => ({ from: at(from), to: at(to), kind })),
+    };
+  }
+
   return {
     row,
     col,
     value: single.digit,
     strategy,
+    pattern,
     explanation,
     action: 'add-value',
     affectedCells: [...involved].map(i => ({ row: ROW(i), col: COL(i) })),

@@ -1,5 +1,5 @@
-import React from 'react';
-import type { Board as BoardType, HintResult } from '../types/sudoku.types';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import type { Board as BoardType, HintPattern, HintResult } from '../types/sudoku.types';
 import { Cell } from './Cell';
 
 interface BoardProps {
@@ -14,6 +14,74 @@ interface BoardProps {
 
 const BOXES = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface PatternGeometry {
+  pattern: HintPattern; // the pattern these measurements belong to
+  width: number;
+  height: number;
+  cells: Record<string, Rect>;
+}
+
+/** Outlines and lines for a hint's pattern (XY-Wing pivot and wings, etc.). */
+const PatternOverlay: React.FC<{ pattern: HintPattern; geometry: PatternGeometry }> = ({ pattern, geometry }) => {
+  const key = (c: { row: number; col: number }) => `${c.row}-${c.col}`;
+  const centre = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+
+  return (
+    <svg
+      className="pattern-overlay"
+      viewBox={`0 0 ${geometry.width} ${geometry.height}`}
+      aria-hidden="true"
+    >
+      {pattern.links?.map((link, n) => {
+        const a = geometry.cells[key(link.from)];
+        const b = geometry.cells[key(link.to)];
+        if (!a || !b) return null;
+        const p = centre(a);
+        const q = centre(b);
+        const len = Math.hypot(q.x - p.x, q.y - p.y);
+        if (len === 0) return null;
+        // Start and end at the outlines, not on top of the digits
+        const inset = Math.min(a.w, a.h) / 2 + 2;
+        if (len <= inset * 2) return null;
+        const ux = (q.x - p.x) / len;
+        const uy = (q.y - p.y) / len;
+        return (
+          <line
+            key={n}
+            className={`pattern-link ${link.kind ?? 'weak'}`}
+            x1={p.x + ux * inset}
+            y1={p.y + uy * inset}
+            x2={q.x - ux * inset}
+            y2={q.y - uy * inset}
+          />
+        );
+      })}
+      {pattern.cells.map(cell => {
+        const r = geometry.cells[key(cell)];
+        if (!r) return null;
+        return (
+          <rect
+            key={key(cell)}
+            className={`pattern-ring ${cell.role ?? 'member'}`}
+            x={r.x + 2}
+            y={r.y + 2}
+            width={Math.max(0, r.w - 4)}
+            height={Math.max(0, r.h - 4)}
+            rx={6}
+          />
+        );
+      })}
+    </svg>
+  );
+};
+
 export const Board: React.FC<BoardProps> = ({
   board,
   selectedCell,
@@ -23,6 +91,31 @@ export const Board: React.FC<BoardProps> = ({
   hintAffectedCells = [],
   currentHint = null
 }) => {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [geometry, setGeometry] = useState<PatternGeometry | null>(null);
+  const pattern = currentHint?.pattern;
+
+  // Measure the real cell positions so the outlines line up with any look
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap || !pattern) return;
+    const measure = (): void => {
+      const origin = wrap.getBoundingClientRect();
+      const cells: Record<string, Rect> = {};
+      for (const c of pattern.cells) {
+        const node = wrap.querySelector<HTMLElement>(`[data-cell="${c.row}-${c.col}"]`);
+        if (!node) continue;
+        const r = node.getBoundingClientRect();
+        cells[`${c.row}-${c.col}`] = { x: r.left - origin.left, y: r.top - origin.top, w: r.width, h: r.height };
+      }
+      setGeometry({ pattern, width: origin.width, height: origin.height, cells });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [pattern]);
+
   const isCellHighlighted = (cell: BoardType[0][0]): boolean => {
     if (highlightedValue === null) return false;
     // Check if cell value matches
@@ -70,6 +163,7 @@ export const Board: React.FC<BoardProps> = ({
     selectedCell ? selectedCell.row === row && selectedCell.col === col : row === 0 && col === 0;
 
   return (
+    <div className="board-wrap" ref={wrapRef}>
     <div className="board" role="group" aria-label="Sudoku board">
       {BOXES.map(box => (
         <div key={box} className="box">
@@ -99,6 +193,8 @@ export const Board: React.FC<BoardProps> = ({
           })}
         </div>
       ))}
+    </div>
+    {pattern && geometry?.pattern === pattern && <PatternOverlay pattern={pattern} geometry={geometry} />}
     </div>
   );
 };
