@@ -10,7 +10,8 @@ button {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   cursor: default;
   opacity: 0.4;
 }
@@ -389,8 +390,12 @@ h1, h2, h3, p { margin: 0; }
   bottom: 0;
   z-index: 20;
   width: min(100%, 520px);
-  max-height: 70dvh;
-  overflow-y: auto;
+  /* Stay below the board: everything above the sheet is the page's top padding,
+     the header (48px), a gap (16px), the square board and a little air (8px) */
+  max-height: max(
+    220px,
+    calc(100dvh - max(16px, env(safe-area-inset-top)) - 72px - (min(100vw, 520px) - 32px))
+  );
   transform: translateX(-50%);
   padding: 12px 20px max(24px, env(safe-area-inset-bottom));
   display: flex;
@@ -424,6 +429,24 @@ h1, h2, h3, p { margin: 0; }
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
+/* Short screens: shrink the board while a hint is open, so it fits above the
+   sheet's minimum height (220px) */
+@media (max-width: 899px) {
+  .game:has(.hint-box) .game-board {
+    width: min(100%, calc(100dvh - max(16px, env(safe-area-inset-top)) - 72px - 220px));
+    margin: 0 auto;
+  }
+}
+/* Only the text scrolls, so the buttons are always in reach */
+.hint-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .hint-title {
   font-family: var(--font-head);
   font-size: 1.25rem;
@@ -440,8 +463,15 @@ h1, h2, h3, p { margin: 0; }
   font-size: 0.8rem;
   color: var(--muted);
 }
+.hint-progress {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+.hint-actions .text-btn { padding: 0 8px; }
 .hint-actions {
   display: flex;
+  flex: none;
   gap: 12px;
   margin-top: 8px;
 }
@@ -865,6 +895,7 @@ dialog.sheet::backdrop {
     box-shadow: var(--card-shadow);
   }
   .hint-box .sheet-handle { display: none; }
+  .hint-body { gap: 12px; }
   .hint-kicker { display: flex; }
   .hint-title { font-size: 1.5rem; }
   .hint-explanation { font-size: 0.9rem; line-height: 1.6; }
@@ -922,4 +953,15 @@ dialog.sheet::backdrop {
   .game-header { grid-area: header; min-height: 40px; }
   .game-board { grid-area: board; }
   .game-side { grid-area: side; }
+
+  .game:has(.hint-box) .game-board { width: auto; margin: 0; }
+
+  /* The board is on the left here, so the hint takes the right side */
+  .hint-box {
+    left: calc(min(100dvh - 96px, 420px) + 32px);
+    right: 0;
+    width: auto;
+    max-height: 100dvh;
+    transform: none;
+  }
 }

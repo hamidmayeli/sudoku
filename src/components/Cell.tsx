@@ -61,12 +61,13 @@ export const Cell: React.FC<CellProps> = ({
     return `${position}, empty`;
   };
 
-  const renderNotes = (showInvalid: boolean) => (
+  // Notes a hint rules out are struck through
+  const renderNotes = () => (
     <span className="notes" aria-hidden="true">
       {DIGITS.map(num => (
         <span
           key={num}
-          className={`note${showInvalid && cell.notes.has(num) && isNoteInvalid(num) ? ' note-hint-remove' : ''}`}
+          className={`note${cell.notes.has(num) && isNoteInvalid(num) ? ' note-hint-remove' : ''}`}
         >
           {cell.notes.has(num) ? num : ''}
         </span>
@@ -80,8 +81,7 @@ export const Cell: React.FC<CellProps> = ({
       if (hintAction === 'add-value') {
         return <span className="cell-value hint-preview-add">{hintValue}</span>;
       } else if (hintAction === 'remove-note') {
-        // Show notes with those to be removed highlighted
-        return renderNotes(true);
+        return renderNotes();
       }
     }
 
@@ -89,7 +89,7 @@ export const Cell: React.FC<CellProps> = ({
     if (cell.value !== null) {
       return <span className="cell-value">{cell.value}</span>;
     } else if (cell.notes.size > 0) {
-      return renderNotes(false);
+      return renderNotes();
     }
     return null;
   };

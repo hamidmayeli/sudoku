@@ -28,6 +28,15 @@ export interface HintPattern {
   }[];
 }
 
+/** One deduction of a multi-step hint. */
+export interface HintStep {
+  title: string;
+  text: string;
+  pattern: HintPattern;
+  /** Notes this deduction rules out */
+  eliminations: { row: number; col: number; digits: number[] }[];
+}
+
 export interface HintResult {
   row: number;
   col: number;
@@ -43,6 +52,7 @@ export interface HintResult {
     index: number;
   }[];
   pattern?: HintPattern; // outlines drawn on the board
+  steps?: HintStep[]; // shown one at a time before `explanation`, which is then the conclusion
 }
 
 export interface GameState {

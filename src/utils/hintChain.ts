@@ -10,8 +10,7 @@
  * line of reasoning plus the digit it unlocks. Every technique here is a
  * sound deduction, so the answer always matches the unique solution.
  */
-import type { Board, HintPattern } from '../types/sudoku.types';
-import type { HintResult } from './hintSolver';
+import type { Board, HintPattern, HintResult, HintStep } from '../types/sudoku.types';
 
 type Mask = number; // bit d set = digit d is a candidate (bits 1-9)
 
@@ -112,8 +111,10 @@ function combos<T>(items: T[], k: number): T[][] {
 
 const cloneState = (s: State): State => ({ vals: [...s.vals], c: [...s.c] });
 
+/** Candidates from the placed digits, narrowed by the notes (see withReliableNotes). */
 const buildState = (board: Board): State => {
-  const vals = board.flat().map(cell => cell.value ?? 0);
+  const cells = board.flat();
+  const vals = cells.map(cell => cell.value ?? 0);
   const c: Mask[] = new Array<Mask>(81).fill(0);
   for (let i = 0; i < 81; i++) {
     if (vals[i] !== 0) continue;
@@ -121,7 +122,8 @@ const buildState = (board: Board): State => {
     for (const h of [ROW(i), 9 + COL(i), 18 + BOX(i)]) {
       for (const p of HOUSES[h]) if (vals[p] !== 0) m &= ~BIT(vals[p]);
     }
-    c[i] = m;
+    const notes = [...cells[i].notes].reduce((acc, d) => acc | BIT(d), 0);
+    c[i] = notes ? m & notes : m;
   }
   return { vals, c };
 };
@@ -572,6 +574,7 @@ const MAX_STEPS = 40;
 /**
  * Finds the next digit that follows from a chain of eliminations, or null if
  * even the strongest technique here can't make progress.
+ * `board` must come from withReliableNotes: its notes are taken as candidates.
  * `solution` is only used as a safety net: a result that disagrees with it is dropped.
  */
 export const findLogicalChain = (board: Board, solution: number[][]): HintResult | null => {
@@ -644,53 +647,55 @@ export const findLogicalChain = (board: Board, solution: number[][]): HintResult
   }
   if (kept.length === 0) return null;
 
-  const hasPattern = kept.length === 1 && !kept[0].trial;
-  const lines = kept.map(
-    (s, n) => `${n + 1}. ${s.name}: ${s.why} (${describeElims(s.elims)}.)`
-  );
-  const explanation =
-    (kept.length === 1 ? 'One deduction unlocks a cell:\n' : `${kept.length} deductions in a row unlock a cell:\n`) +
-    lines.join('\n') +
-    `\nResult: ${single.text}` +
-    '\n(R3C7 means row 3, column 7.)' +
-    (hasPattern ? ' The pattern is outlined on the board.' : '');
-
   const names = [...new Set(kept.map(s => s.name))];
   const strategy =
     kept.length === 1
       ? names[0]
       : `Chain: ${names.slice(0, 2).join(' + ')}${names.length > 2 ? ' + …' : ''}`;
 
-  const involved = new Set<number>();
-  for (const s of kept) {
-    s.cells.forEach(i => involved.add(i));
-    s.elims.forEach(([i]) => involved.add(i));
-  }
-  involved.delete(single.idx);
+  const at = (i: number) => ({ row: ROW(i), col: COL(i) });
+  const patternOf = (s: Step): HintPattern => ({
+    cells: s.cells.map(i => ({
+      ...at(i),
+      role: i === s.pivot ? 'pivot' : s.pivot !== undefined ? 'wing' : 'member',
+    })),
+    links: s.links?.map(([from, to, kind]) => ({ from: at(from), to: at(to), kind })),
+  });
+  const notation = '(R3C7 means row 3, column 7.)';
 
-  // Outline the pattern when there is just one step to explain
-  let pattern: HintPattern | undefined;
-  if (kept.length === 1 && !kept[0].trial) {
-    const only = kept[0];
-    const at = (i: number) => ({ row: ROW(i), col: COL(i) });
-    pattern = {
-      cells: only.cells.map(i => ({
-        ...at(i),
-        role: i === only.pivot ? 'pivot' : only.pivot !== undefined ? 'wing' : 'member',
-      })),
-      links: only.links?.map(([from, to, kind]) => ({ from: at(from), to: at(to), kind })),
-    };
-  }
+  const only = kept.length === 1 ? kept[0] : null;
+  const walkthrough: HintStep[] | undefined = only
+    ? undefined
+    : kept.map((s, n) => ({
+        title: s.name,
+        text: `${s.why}\nSo: ${describeElims(s.elims)}.${n === 0 ? `\n${notation}` : ''}`,
+        pattern: patternOf(s),
+        eliminations: s.elims.map(([i, m]) => ({ ...at(i), digits: digitsOf(m) })),
+      }));
+
+  const explanation = only
+    ? `One deduction unlocks a cell:\n${only.name}: ${only.why} (${describeElims(only.elims)}.)` +
+      `\nResult: ${single.text}\n${notation}` +
+      (only.trial ? '' : ' The pattern is outlined on the board.')
+    : `After these ${kept.length} deductions, ${single.text}`;
+
+  // One deduction: its cells. Several: each step shows its own, so the
+  // conclusion only needs the row, column or box where the digit is placed.
+  const affected = new Set<number>(
+    only ? [...only.cells, ...only.elims.map(([i]) => i)] : single.house !== undefined ? HOUSES[single.house] : []
+  );
+  affected.delete(single.idx);
 
   return {
     row,
     col,
     value: single.digit,
     strategy,
-    pattern,
+    pattern: only && !only.trial ? patternOf(only) : undefined,
+    steps: walkthrough,
     explanation,
     action: 'add-value',
-    affectedCells: [...involved].map(i => ({ row: ROW(i), col: COL(i) })),
+    affectedCells: [...affected].map(at),
     highlightedRegions:
       single.house !== undefined
         ? [{ type: single.house < 9 ? 'row' : single.house < 18 ? 'col' : 'block', index: single.house % 9 }]

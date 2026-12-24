@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import type { Board as BoardType, HintPattern, HintResult } from '../types/sudoku.types';
+import type { Board as BoardType, HintPattern, HintResult, HintStep } from '../types/sudoku.types';
 import { Cell } from './Cell';
 
 interface BoardProps {
@@ -10,6 +10,10 @@ interface BoardProps {
   onCellClick: (row: number, col: number) => void;
   hintAffectedCells?: { row: number; col: number }[];
   currentHint?: HintResult | null;
+  /** The deduction being shown of a multi-step hint; null for its conclusion */
+  hintStep?: HintStep | null;
+  /** Notes ruled out so far by a multi-step hint */
+  ruledOut?: HintStep['eliminations'];
 }
 
 const BOXES = [0, 1, 2, 3, 4, 5, 6, 7, 8];
@@ -89,11 +93,13 @@ export const Board: React.FC<BoardProps> = ({
   highlightNotes,
   onCellClick,
   hintAffectedCells = [],
-  currentHint = null
+  currentHint = null,
+  hintStep = null,
+  ruledOut = []
 }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [geometry, setGeometry] = useState<PatternGeometry | null>(null);
-  const pattern = currentHint?.pattern;
+  const pattern = hintStep ? hintStep.pattern : currentHint?.pattern;
 
   // Measure the real cell positions so the outlines line up with any look
   useLayoutEffect(() => {
@@ -141,7 +147,8 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   const isHintTargetCell = (row: number, col: number): boolean => {
-    if (!currentHint) return false;
+    // The digit is only given away by the conclusion
+    if (!currentHint || hintStep) return false;
 
     // Check if this is one of the cells with invalid notes
     if (currentHint.allCellsWithInvalidNotes) {
@@ -152,7 +159,9 @@ export const Board: React.FC<BoardProps> = ({
   };
 
   const getInvalidNotesForCell = (row: number, col: number): number[] | undefined => {
-    if (!currentHint || !currentHint.allCellsWithInvalidNotes) return undefined;
+    if (!currentHint?.allCellsWithInvalidNotes) {
+      return ruledOut.filter(e => e.row === row && e.col === col).flatMap(e => e.digits);
+    }
 
     const cellInfo = currentHint.allCellsWithInvalidNotes.find(cell => cell.row === row && cell.col === col);
     return cellInfo?.invalidNotes;

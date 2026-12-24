@@ -1,22 +1,5 @@
-import type { Board, HintPattern } from '../types/sudoku.types';
+import type { Board, HintResult } from '../types/sudoku.types';
 import { findLogicalChain } from './hintChain';
-
-export interface HintResult {
-  row: number;
-  col: number;
-  value: number;
-  invalidNotes?: number[]; // For remove-note action, all notes to remove from primary cell
-  allCellsWithInvalidNotes?: { row: number; col: number; invalidNotes: number[] }[]; // All cells with invalid notes
-  strategy: string;
-  explanation: string;
-  action?: 'add-value' | 'add-note' | 'remove-note';
-  affectedCells?: { row: number; col: number }[];
-  highlightedRegions?: {
-    type: 'row' | 'col' | 'block';
-    index: number;
-  }[];
-  pattern?: HintPattern; // outlines drawn on the board
-}
 
 // Calculate possible candidates for each cell
 export const getCandidates = (board: Board, row: number, col: number): Set<number> => {
@@ -57,7 +40,27 @@ export const getCandidates = (board: Board, row: number, col: number): Set<numbe
   return candidates;
 };
 
-// Get all candidates for the entire board
+/**
+ * The board as the hint strategies should see it: every note left on it is a
+ * candidate list they can rely on, so hints start from what the player has
+ * already worked out instead of repeating it.
+ *
+ * Notes only count when every empty cell has some. With fewer, they are likely
+ * quick reminders and a missing digit doesn't mean "ruled out". A cell whose
+ * notes lack its correct digit is a mistake, so it falls back to the digits on
+ * the board and can't lead to a wrong deduction.
+ */
+export const withReliableNotes = (board: Board, solution: number[][]): Board => {
+  const complete = board.every(row => row.every(cell => cell.value !== null || cell.notes.size > 0));
+  return board.map((row, r) =>
+    row.map((cell, c) =>
+      complete && cell.notes.has(solution[r][c]) ? cell : { ...cell, notes: new Set<number>() }
+    )
+  );
+};
+
+// Get all candidates for the entire board, narrowed by the notes where a cell has them
+// (pass the board through withReliableNotes first)
 export const getAllCandidates = (board: Board): Map<string, Set<number>> => {
   const allCandidates = new Map<string, Set<number>>();
 
@@ -65,7 +68,12 @@ export const getAllCandidates = (board: Board): Map<string, Set<number>> => {
     for (let col = 0; col < 9; col++) {
       if (board[row][col].value === null) {
         const key = `${row},${col}`;
-        allCandidates.set(key, getCandidates(board, row, col));
+        const { notes } = board[row][col];
+        const candidates = getCandidates(board, row, col);
+        allCandidates.set(
+          key,
+          notes.size > 0 ? new Set([...candidates].filter(n => notes.has(n))) : candidates
+        );
       }
     }
   }
@@ -98,6 +106,25 @@ export const findNakedSingle = (board: Board): HintResult | null => {
         }
       }
     }
+  }
+  return null;
+};
+
+// Strategy 1b: the player's notes have narrowed a cell down to one digit
+export const findNoteSingle = (board: Board): HintResult | null => {
+  for (const [key, candidates] of getAllCandidates(board)) {
+    if (candidates.size !== 1) continue;
+    const [row, col] = key.split(',').map(Number);
+    const value = [...candidates][0];
+    return {
+      row,
+      col,
+      value,
+      strategy: 'Naked Single',
+      explanation: `Your notes leave only ${value} for the cell at row ${row + 1}, column ${col + 1}. Every other digit has already been ruled out there.`,
+      action: 'add-value',
+      affectedCells: []
+    };
   }
   return null;
 };
@@ -1345,18 +1372,23 @@ export const findIncorrectEntry = (board: Board, solution: number[][]): HintResu
 };
 
 // Main hint function - tries strategies in order of complexity
-export const getAdvancedHint = (board: Board, solution: number[][]): HintResult | null => {
+export const getAdvancedHint = (playerBoard: Board, solution: number[][]): HintResult | null => {
   const isHintConsistent = (hint: HintResult): boolean => {
     if (hint.action === 'remove-note') return true;
     return solution[hint.row][hint.col] === hint.value;
   };
 
   // First priority: Remove invalid notes
-  let hint = findInvalidNote(board);
+  let hint = findInvalidNote(playerBoard);
   if (hint) return hint;
+
+  const board = withReliableNotes(playerBoard, solution);
 
   // Try strategies in order of simplicity
   hint = findNakedSingle(board);
+  if (hint && isHintConsistent(hint)) return hint;
+
+  hint = findNoteSingle(board);
   if (hint && isHintConsistent(hint)) return hint;
 
   hint = findHiddenSingle(board);
@@ -1392,7 +1424,7 @@ export const getAdvancedHint = (board: Board, solution: number[][]): HintResult 
   hint = findUniqueRectangle(board);
   if (hint && isHintConsistent(hint)) return hint;
 
-  // Everything above reasons from the digits on the board, so a wrong entry
+  // Everything above reasons from the digits (and notes) on the board, so a wrong entry
   // makes it unreliable. Point the player at the mistake first.
   hint = findIncorrectEntry(board, solution);
   if (hint) return hint;
@@ -1414,8 +1446,8 @@ export const getAdvancedHint = (board: Board, solution: number[][]): HintResult 
   if (emptyCells.length === 0) return null;
 
   const randomCell = emptyCells[Math.floor(Math.random() * emptyCells.length)];
-  const candidates = getCandidates(board, randomCell.row, randomCell.col);
-  const candidatesList = Array.from(candidates).join(', ');
+  const candidates = getAllCandidates(board).get(`${randomCell.row},${randomCell.col}`);
+  const candidatesList = Array.from(candidates ?? []).join(', ');
 
   return {
     row: randomCell.row,
