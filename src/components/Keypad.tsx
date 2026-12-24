@@ -27,6 +27,7 @@ export const Keypad: React.FC<KeypadProps> = ({
             key={num}
             type="button"
             className="keypad-button"
+            data-key={num}
             onClick={() => onNumberClick(num)}
             disabled={disabled || (disabledDigits?.has(num) ?? false)}
             aria-pressed={selectedNumber === undefined ? undefined : selectedNumber === num}

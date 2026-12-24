@@ -6,6 +6,7 @@ import { Keypad } from './Keypad';
 import { StartPage } from './StartPage';
 import { SettingsSheet } from './SettingsSheet';
 import { HintBox } from './HintBox';
+import { useVictoryBlast } from '../hooks/useVictoryBlast';
 import type { GameState, Difficulty, HintResult } from '../types/sudoku.types';
 import { useTheme } from '../hooks/useTheme';
 import { useStoredFlag } from '../hooks/useStoredFlag';
@@ -116,6 +117,10 @@ export const Game: React.FC = () => {
   const [hintStepIndex, setHintStepIndex] = useState(0);
   // Selection before a hint moved it, so dismissing the hint can put it back
   const selectionBeforeHintRef = useRef<GameState['selectedCell']>(null);
+
+  // The last digit is fired at the board before the "Solved!" message shows
+  const gameRef = useRef<HTMLDivElement>(null);
+  const celebrated = useVictoryBlast(gameRef, gameState.board, gameState.isComplete && screen === 'game');
 
   // On phones the hint sheet fits below the board only with the page at the top.
   // Go there when a hint opens, and back once it has closed. handleHint saves the
@@ -649,7 +654,7 @@ export const Game: React.FC = () => {
   const keypadDisabled = gameState.isComplete || (gameState.inputMode === 'cell-first' && !gameState.selectedCell);
 
   return (
-    <div className="game">
+    <div className="game" ref={gameRef}>
       <Header
         theme={theme}
         onNewGame={goHome}
@@ -658,7 +663,7 @@ export const Game: React.FC = () => {
       />
 
       <div className="game-board">
-        {gameState.isComplete && (
+        {gameState.isComplete && celebrated && (
           <div className="complete-message" role="status">
             <strong>Solved!</strong> You completed the puzzle.
             <button type="button" className="text-btn primary" onClick={goHome}>New game</button>
@@ -666,10 +671,11 @@ export const Game: React.FC = () => {
         )}
         <Board
           board={gameState.board}
-          selectedCell={gameState.selectedCell}
+          selectedCell={gameState.isComplete ? null : gameState.selectedCell}
           highlightedValue={
             // The digit highlight looks like a hint's, so it would blur which cells a step is about
-            hintSteps ? null :
+            // and a finished board shows plain digits
+            hintSteps || gameState.isComplete ? null :
             numberFirst
               ? gameState.selectedNumber && gameState.selectedNumber !== 0 ? gameState.selectedNumber : null
               : gameState.selectedCell

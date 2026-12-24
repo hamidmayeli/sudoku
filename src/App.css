@@ -377,6 +377,32 @@ h1, h2, h3, p { margin: 0; }
   box-shadow: var(--card-shadow);
   font-family: var(--font-body);
 }
+@media (prefers-reduced-motion: no-preference) {
+  /* Opens up gently, as it pushes the board down */
+  .complete-message { animation: solved-in 0.45s ease-out; }
+}
+@keyframes solved-in {
+  from {
+    max-height: 0;
+    padding-block: 0;
+    margin-bottom: -12px;
+    opacity: 0;
+    overflow: hidden;
+  }
+  to {
+    max-height: 160px;
+    overflow: hidden;
+  }
+}
+/* End-of-game animation (utils/victoryBlast.ts) */
+.victory-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 .complete-message .text-btn {
   flex: none;
   min-height: 44px;
